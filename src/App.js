@@ -7,7 +7,8 @@ import {
   MoreHorizontal, AlertCircle, Settings, Edit2, Gift, TrendingUp, Save, ShoppingCart, Coffee, Heart, Briefcase, 
   Plane, Landmark, Wallet, Banknote, PiggyBank, Monitor, Smartphone, Bus, Train, Scissors, Camera, Music, Ticket, 
   Umbrella, ShoppingBag, Package, Globe, Map, Zap, Award, Star, Palette, Upload, Download, FileText, LogOut,
-  UserCircle, Loader2
+  UserCircle, Loader2, Search, CheckCircle2, Clock, Pill, HeartPulse, Stethoscope, Dumbbell, GraduationCap,
+  Droplets, Flame, Wifi, Sparkles, PawPrint, Baby, Wrench, Receipt, Coins, IceCream, Beer
 } from 'lucide-react';
 
 // ==========================================
@@ -29,10 +30,10 @@ const DEFAULT_BANK_CARDS = {
 
 const DEFAULT_CATEGORIES = [
   { id: 'cat-1', name: '餐飲', iconName: 'Utensils', color: 'bg-orange-100 text-orange-600' },
-  { id: 'cat-2', name: '購物', iconName: 'Shirt', color: 'bg-pink-100 text-pink-600' },
+  { id: 'cat-2', name: '購物', iconName: 'ShoppingBag', color: 'bg-pink-100 text-pink-600' },
   { id: 'cat-3', name: '居家', iconName: 'Home', color: 'bg-blue-100 text-blue-600' },
   { id: 'cat-4', name: '行', iconName: 'Car', color: 'bg-teal-100 text-teal-600' },
-  { id: 'cat-5', name: '保健品', iconName: 'BookOpen', color: 'bg-indigo-100 text-indigo-600' },
+  { id: 'cat-5', name: '保健品', iconName: 'Pill', color: 'bg-emerald-100 text-emerald-600' },
   { id: 'cat-6', name: '娛樂', iconName: 'Gamepad2', color: 'bg-purple-100 text-purple-600' },
   { id: 'cat-7', name: '其他', iconName: 'MoreHorizontal', color: 'bg-gray-100 text-gray-600' }
 ];
@@ -42,12 +43,15 @@ const COLOR_OPTIONS = [
 ];
 
 const ICON_MAP = { 
-  Utensils, Shirt, Home, Car, BookOpen, Gamepad2, MoreHorizontal, CreditCard, Calendar, PieChart, List, Settings, Gift, TrendingUp, ShoppingCart, Coffee, Heart, Briefcase, Plane, Landmark, Wallet, Banknote, PiggyBank, Monitor, Smartphone, Bus, Train, Scissors, Camera, Music, Ticket, Umbrella, ShoppingBag, Package, Globe, Map, Zap, Award, Star, Palette, Upload, Download, FileText, LogOut, UserCircle
+  Utensils, Coffee, IceCream, Beer, ShoppingBag, ShoppingCart, Shirt, Sparkles, Home, Droplets, Flame, Wifi, Wrench,
+  Car, Bus, Train, Plane, Map, Pill, HeartPulse, Stethoscope, Heart, Dumbbell, Gamepad2, Ticket, Music, Camera, Film: Ticket,
+  BookOpen, GraduationCap, Briefcase, Monitor, Smartphone, PawPrint, Baby, Scissors, Gift, Package, Receipt, Coins,
+  CreditCard, Wallet, Banknote, PiggyBank, Landmark, Zap, Award, Star, Umbrella, Globe, MoreHorizontal
 };
 const AVAILABLE_ICONS = Object.keys(ICON_MAP);
 
 // ==========================================
-// 2. Firebase 初始化 (🚀 修正：強制綁死您的 cy-card 專案)
+// 2. Firebase 初始化 (強制綁定 cy-card 專案)
 // ==========================================
 let app, auth, db, appId;
 try {
@@ -63,14 +67,14 @@ try {
   app = initializeApp(firebaseConfig);
   auth = getAuth(app);
   db = getFirestore(app);
-  appId = "cy-card"; // 固定路徑，保證不管在哪裡開，讀的都是同一包資料
+  appId = "cy-card";
 } catch (error) {
   console.error("Firebase init failed:", error);
 }
 
 const extractBillingDay = (billingStr) => {
   if (!billingStr || billingStr === '無') return 999;
-  if (billingStr.includes('最後一天') || billingStr.includes('月底')) return 31; // 給定一個大數字作為排序依據
+  if (billingStr.includes('最後一天') || billingStr.includes('月底')) return 31;
   const match = billingStr.match(/\d+/);
   return match ? parseInt(match[0], 10) : 999;
 };
@@ -80,7 +84,6 @@ const getBillingCycleDates = (viewYear, viewMonthNum, billingDayStr) => {
 
   let day;
   if (billingDayStr.includes('最後一天') || billingDayStr.includes('月底')) {
-    // 若為最後一天，我們將 day 設為當月的最後一天
     day = new Date(viewYear, viewMonthNum - 1, 0).getDate();
   } else {
     const match = billingDayStr.match(/\d+/);
@@ -88,7 +91,6 @@ const getBillingCycleDates = (viewYear, viewMonthNum, billingDayStr) => {
     day = parseInt(match[0], 10);
   }
 
-  // 為了處理不同月份天數不同的情況，結帳日若大於該月天數，則以該月最後一天為準
   const endMonthDays = new Date(viewYear, viewMonthNum - 1, 0).getDate();
   const actualEndDay = Math.min(day, endMonthDays);
   const endDate = new Date(viewYear, viewMonthNum - 1, actualEndDay);
@@ -131,6 +133,10 @@ export default function App() {
   const [currentMonth, setCurrentMonth] = useState(new Date().toISOString().slice(0, 7));
   const [isLoading, setIsLoading] = useState(true);
 
+  // 新增：明細搜尋關鍵字與入帳狀態篩選
+  const [searchQuery, setSearchQuery] = useState('');
+  const [postedFilter, setPostedFilter] = useState('all'); // 'all' | 'posted' | 'unposted'
+
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
   const [bankCards, setBankCards] = useState(DEFAULT_BANK_CARDS);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
@@ -138,9 +144,21 @@ export default function App() {
 
   const [pickerConfig, setPickerConfig] = useState(null); 
   const [editingExpenseId, setEditingExpenseId] = useState(null);
+  
+  // 新增：formData 加入 isPosted (是否入帳) 與 postedDate (入帳日)
   const [formData, setFormData] = useState({
-    date: new Date().toISOString().slice(0, 10), category: '餐飲', amount: '', description: '', bank: '現金', card: '現金', billingDate: '無', appliedRewards: [] 
+    date: new Date().toISOString().slice(0, 10), 
+    category: '餐飲', 
+    amount: '', 
+    description: '', 
+    bank: '現金', 
+    card: '現金', 
+    billingDate: '無', 
+    appliedRewards: [],
+    isPosted: false,
+    postedDate: ''
   });
+
   const [editingBank, setEditingBank] = useState(null);
   const [newBankName, setNewBankName] = useState('');
   const [editingCardKey, setEditingCardKey] = useState(null); 
@@ -153,8 +171,7 @@ export default function App() {
   const [importStatus, setImportStatus] = useState('');
   const fileInputRef = useRef(null);
   const [expenseToDelete, setExpenseToDelete] = useState(null);
-  const [showUnusedCards, setShowUnusedCards] = useState(false);
-  const [sysMessage, setSysMessage] = useState(null); // 新增：取代被阻擋的 window.confirm 與 alert
+  const [sysMessage, setSysMessage] = useState(null);
 
   useEffect(() => {
     try {
@@ -175,7 +192,7 @@ export default function App() {
     });
   }, [bankCards]);
 
-  // 🚀 修正 Auth 機制，穩定抓取帳號狀態
+  // Auth 機制
   useEffect(() => {
     if (!auth) return;
     const initAuth = async () => {
@@ -236,7 +253,7 @@ export default function App() {
       text: '將會切換回空白的訪客模式。\n(若您剛才誤按登入導致資料消失，登出通常能找回舊資料)',
       onConfirm: async () => {
         await signOut(auth); 
-        await signInAnonymously(auth); // 確保登出後立刻配發新的訪客身分
+        await signInAnonymously(auth);
         setExpenses([]); setCategories(DEFAULT_CATEGORIES); setBankCards(DEFAULT_BANK_CARDS); setWebhookUrl(''); setActiveTab('list');
       }
     });
@@ -249,7 +266,17 @@ export default function App() {
         const docSnap = await getDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'userConfig'));
         if (docSnap.exists()) {
           const data = docSnap.data();
-          if (data.categories) setCategories(data.categories);
+          if (data.categories) {
+            // 自動將舊版預設的分類圖示升級為更貼近的圖示（若使用者未自行更換過）
+            const upgradedCategories = data.categories.map(cat => {
+              if (cat.name === '購物' && cat.iconName === 'Shirt') return { ...cat, iconName: 'ShoppingBag' };
+              if (cat.name === '保健品' && cat.iconName === 'BookOpen') return { ...cat, iconName: 'Pill' };
+              if (cat.name === '醫療' && cat.iconName === 'BookOpen') return { ...cat, iconName: 'Stethoscope' };
+              if (cat.name === '運動' && cat.iconName === 'BookOpen') return { ...cat, iconName: 'Dumbbell' };
+              return cat;
+            });
+            setCategories(upgradedCategories);
+          }
           if (data.webhookUrl) setWebhookUrl(data.webhookUrl);
           if (data.bankCards) {
              const migratedBanks = {};
@@ -272,8 +299,6 @@ export default function App() {
                  return { ...card, rewards: newRewards, iconName: card.iconName || defaultCard?.iconName || 'CreditCard', color: card.color || defaultCard?.color || 'bg-gray-100 text-gray-600', rewardCycle: card.rewardCycle || defaultCard?.rewardCycle || 'calendar', limit: card.limit !== undefined ? card.limit : (defaultCard?.limit || null) };
                });
              });
-             
-             // 修正 Bug: 移除了「自動將缺少的預設卡片塞回清單」的邏輯，這樣刪除卡片後就不會重新復活
              setBankCards(migratedBanks);
           }
         }
@@ -282,7 +307,6 @@ export default function App() {
     };
     loadSettings();
 
-    // 🚀 關鍵修復：加入錯誤攔截，如果發生 permission-denied 就不會當機
     const unsubscribe = onSnapshot(collection(db, 'artifacts', appId, 'users', user.uid, 'expenses'), (snapshot) => {
       const data = [];
       snapshot.forEach(doc => data.push({ id: doc.id, ...doc.data() }));
@@ -308,7 +332,7 @@ export default function App() {
   const { filteredExpenses, totalMonth, bankTotals, bankCardTotals, cardTotals, calendarCardTotals, estimatedCashback, estimatedPoints, rewardLimitTracking, bankRewards } = useMemo(() => {
     const filtered = expenses.filter(exp => exp.date.startsWith(currentMonth));
     let total = 0; 
-    const calCrdTotals = {}; // 嚴格日曆月加總，用來判斷「卡片額度區塊」要不要顯示
+    const calCrdTotals = {};
 
     filtered.forEach(exp => { 
       total += parseFloat(exp.amount) || 0; 
@@ -318,22 +342,33 @@ export default function App() {
     const [viewYear, viewMonth] = currentMonth.split('-').map(Number);
     const bnkTotals = {}; const crdTotals = {}; const bnkCrdTotals = {}; const tracking = []; let finalCashback = 0; const finalPoints = {}; const bRewards = {};
 
-    Object.keys(bankCards).forEach(b => { bRewards[b] = {}; }); // 修正為群組化結構
+    Object.keys(bankCards).forEach(b => { bRewards[b] = {}; });
 
     Object.entries(bankCards).forEach(([bankName, cards]) => {
       cards.forEach(cardInfo => {
-        // 1. 恢復對帳單 (結帳週期) 總計邏輯
         let billStartStr, billEndStr;
         if (cardInfo.billing !== '無') {
           const cycleInfo = getBillingCycleDates(viewYear, viewMonth, cardInfo.billing);
-          if (cycleInfo) { billStartStr = cycleInfo.startStr; billEndStr = cycleInfo.endStr; } 
-          else { billStartStr = `${viewYear}-${String(viewMonth).padStart(2, '0')}-01`; billEndStr = `${viewYear}-${String(viewMonth).padStart(2, '0')}-${new Date(viewYear, viewMonth, 0).getDate()}`; }
+          if (cycleInfo) {
+            billStartStr = cycleInfo.startStr;
+            billEndStr = cycleInfo.endStr;
+          } else {
+            billStartStr = `${viewYear}-${String(viewMonth).padStart(2, '0')}-01`;
+            billEndStr = `${viewYear}-${String(viewMonth).padStart(2, '0')}-${new Date(viewYear, viewMonth, 0).getDate()}`;
+          }
         } else {
-          billStartStr = `${viewYear}-${String(viewMonth).padStart(2, '0')}-01`; billEndStr = `${viewYear}-${String(viewMonth).padStart(2, '0')}-${new Date(viewYear, viewMonth, 0).getDate()}`; 
+          billStartStr = `${viewYear}-${String(viewMonth).padStart(2, '0')}-01`;
+          billEndStr = `${viewYear}-${String(viewMonth).padStart(2, '0')}-${new Date(viewYear, viewMonth, 0).getDate()}`;
         }
 
-        // 獨立抓出「落在這張對帳單」內的所有消費
-        const statementExpenses = expenses.filter(exp => exp.bank === bankName && exp.card === cardInfo.name && exp.date >= billStartStr && exp.date <= billEndStr);
+        const statementExpenses = expenses.filter(exp => {
+          if (exp.bank !== bankName || exp.card !== cardInfo.name) return false;
+          // 信用卡若標記為「未入帳」，則不計入當期已入帳對帳單
+          if (exp.bank !== '現金' && exp.isPosted === false) return false;
+          // 優先使用「入帳日」判斷所屬結帳區間（若舊資料無入帳日則回退使用消費日期）
+          const effectiveDate = (exp.bank !== '現金' && exp.postedDate) ? exp.postedDate : exp.date;
+          return effectiveDate >= billStartStr && effectiveDate <= billEndStr;
+        });
 
         statementExpenses.forEach(exp => {
           const amt = parseFloat(exp.amount) || 0;
@@ -346,7 +381,6 @@ export default function App() {
 
         if (!cardInfo.rewards || cardInfo.rewards.length === 0) return;
 
-        // 【修正核心】對帳單區塊：預估回饋金必須「完全貼合」這張對帳單內實際出現的消費項目
         cardInfo.rewards.forEach(rule => {
           let cycleSpent = 0;
           statementExpenses.forEach(exp => {
@@ -363,7 +397,6 @@ export default function App() {
               const earnCash = cappedSpent * ((parseFloat(rule.rate) || 0) / 100);
               finalCashback += earnCash; 
               
-              // 改變 key 的結構，加入 rule.name 來獨立紀錄每個回饋項目
               const key = `${crediting}_cashback_${rule.name}`;
               if (!bRewards[bankName][key]) bRewards[bankName][key] = { type: 'cashback', unit: '元', crediting, name: rule.name, amount: 0 };
               bRewards[bankName][key].amount += earnCash;
@@ -379,7 +412,6 @@ export default function App() {
           }
         });
 
-        // 狀態追蹤區塊 (Tracking)：維持依照真實設定 (月曆月或結帳月) 來抓取對應期間的所有消費
         let rewardStartStr, rewardEndStr, label;
         if (cardInfo.rewardCycle === 'billing' && cardInfo.billing !== '無') {
           rewardStartStr = billStartStr; 
@@ -395,7 +427,15 @@ export default function App() {
         cardInfo.rewards.forEach(rule => {
           let trackSpent = 0;
           expenses.forEach(exp => {
-            if (exp.bank === bankName && exp.card === cardInfo.name && exp.date >= rewardStartStr && exp.date <= rewardEndStr && exp.appliedRewards?.includes(rule.id)) trackSpent += (parseFloat(exp.amount) || 0);
+            if (exp.bank !== bankName || exp.card !== cardInfo.name) return;
+            if (exp.bank !== '現金' && exp.isPosted === false) return;
+            // 若為結帳週期計算則依入帳日，月曆月則依消費日
+            const targetDate = (cardInfo.rewardCycle === 'billing' && cardInfo.billing !== '無' && exp.postedDate)
+              ? exp.postedDate
+              : exp.date;
+            if (targetDate >= rewardStartStr && targetDate <= rewardEndStr && exp.appliedRewards?.includes(rule.id)) {
+              trackSpent += (parseFloat(exp.amount) || 0);
+            }
           });
           
           if (trackSpent > 0) {
@@ -406,7 +446,6 @@ export default function App() {
       });
     });
 
-    // 針對完全沒有在上方匹配到的卡片或現金，給予日曆月 fallback
     filtered.forEach(exp => {
       const cardInfo = (bankCards[exp.bank] || []).find(c => c.name === exp.card);
       if (!cardInfo) {
@@ -441,6 +480,37 @@ export default function App() {
     };
   }, [expenses, currentMonth, bankCards]);
 
+  // 新增：明細頁面結合關鍵字與入帳狀態篩選
+  const displayedExpenses = useMemo(() => {
+    return filteredExpenses.filter(exp => {
+      const isCreditCard = exp.bank !== '現金';
+      const isEffectivelyPosted = isCreditCard && exp.isPosted !== false;
+      
+      // 1. 入帳狀態篩選
+      if (postedFilter === 'posted') {
+        if (!isEffectivelyPosted) return false;
+      } else if (postedFilter === 'unposted') {
+        if (!isCreditCard || exp.isPosted !== false) return false;
+      }
+
+      // 2. 關鍵字搜尋（僅比對銀行、分類或說明）
+      if (searchQuery.trim() !== '') {
+        const q = searchQuery.trim().toLowerCase();
+        const matchBank = (exp.bank || '').toLowerCase().includes(q);
+        const matchCat = (exp.category || '').toLowerCase().includes(q);
+        const matchDesc = (exp.description || '').toLowerCase().includes(q);
+
+        return matchBank || matchCat || matchDesc;
+      }
+
+      return true;
+    });
+  }, [filteredExpenses, searchQuery, postedFilter]);
+
+  const displayedTotal = useMemo(() => {
+    return displayedExpenses.reduce((sum, exp) => sum + (parseFloat(exp.amount) || 0), 0);
+  }, [displayedExpenses]);
+
   const handleAddCategory = () => {
     const newCat = { id: `cat-${Date.now()}`, name: '新分類', iconName: 'MoreHorizontal', color: COLOR_OPTIONS[Math.floor(Math.random() * COLOR_OPTIONS.length)] };
     const updatedCategories = [...categories, newCat];
@@ -459,16 +529,63 @@ export default function App() {
   const handleFormChange = (e) => {
     const { name, value } = e.target;
     let newFormData = { ...formData, [name]: value };
+    if (name === 'date') {
+      // 若為信用卡且已入帳，且原本入帳日與舊消費日相同（未手動改過），則自動同步入帳日
+      if (formData.bank !== '現金' && formData.isPosted && (!formData.postedDate || formData.postedDate === formData.date)) {
+        newFormData.postedDate = value;
+      }
+    }
     if (name === 'bank' && bankCards[value]) {
       const firstCard = bankCards[value][0];
-      newFormData.card = firstCard?.name || ''; newFormData.billingDate = firstCard?.billing || '無';
+      newFormData.card = firstCard?.name || ''; 
+      newFormData.billingDate = firstCard?.billing || '無';
       newFormData.appliedRewards = (firstCard?.rewards?.length > 0) ? [firstCard.rewards[0].id] : [];
+      if (value === '現金') {
+        newFormData.isPosted = false;
+        newFormData.postedDate = '';
+      } else {
+        // 信用卡預設為已入帳，入帳日預設為消費日期
+        newFormData.isPosted = true;
+        newFormData.postedDate = formData.postedDate || formData.date || new Date().toISOString().slice(0, 10);
+      }
     }
     if (name === 'card') {
       const cardInfo = bankCards[formData.bank]?.find(c => c.name === value);
-      if (cardInfo) { newFormData.billingDate = cardInfo.billing; newFormData.appliedRewards = (cardInfo.rewards?.length > 0) ? [cardInfo.rewards[0].id] : []; }
+      if (cardInfo) { 
+        newFormData.billingDate = cardInfo.billing; 
+        newFormData.appliedRewards = (cardInfo.rewards?.length > 0) ? [cardInfo.rewards[0].id] : []; 
+      }
     }
     setFormData(newFormData);
+  };
+
+  // 新增：切換是否入帳
+  const handleTogglePostedInForm = (checked) => {
+    setFormData(prev => ({
+      ...prev,
+      isPosted: checked,
+      postedDate: checked ? (prev.postedDate || prev.date || new Date().toISOString().slice(0, 10)) : ''
+    }));
+  };
+
+  // 新增：在明細列表快速切換入帳狀態
+  const handleQuickTogglePosted = async (e, expense) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!user || !db || expense.bank === '現金') return;
+    const currentPosted = expense.isPosted !== false;
+    const nextPosted = !currentPosted;
+    const nextDate = nextPosted ? (expense.postedDate || expense.date || new Date().toISOString().slice(0, 10)) : '';
+    try {
+      const docRef = doc(db, 'artifacts', appId, 'users', user.uid, 'expenses', expense.id);
+      await updateDoc(docRef, {
+        isPosted: nextPosted,
+        postedDate: nextDate,
+        updatedAt: new Date().toISOString()
+      });
+    } catch (error) {
+      console.error("更新入帳狀態失敗:", error);
+    }
   };
 
   const toggleRewardRule = (ruleId) => {
@@ -481,15 +598,34 @@ export default function App() {
   const openExpenseModal = (expenseToEdit = null) => {
     if (expenseToEdit) {
       setEditingExpenseId(expenseToEdit.id);
+      const isCreditCard = (expenseToEdit.bank || '現金') !== '現金';
+      const resolvedIsPosted = isCreditCard ? (expenseToEdit.isPosted !== undefined ? Boolean(expenseToEdit.isPosted) : true) : false;
       setFormData({
-        date: expenseToEdit.date || new Date().toISOString().slice(0, 10), category: expenseToEdit.category || '餐飲',
-        amount: expenseToEdit.amount || '', description: expenseToEdit.description || '',
-        bank: expenseToEdit.bank || '現金', card: expenseToEdit.card || '現金',
-        billingDate: expenseToEdit.billingDate || '無', appliedRewards: expenseToEdit.appliedRewards || []
+        date: expenseToEdit.date || new Date().toISOString().slice(0, 10), 
+        category: expenseToEdit.category || '餐飲',
+        amount: expenseToEdit.amount || '', 
+        description: expenseToEdit.description || '',
+        bank: expenseToEdit.bank || '現金', 
+        card: expenseToEdit.card || '現金',
+        billingDate: expenseToEdit.billingDate || '無', 
+        appliedRewards: expenseToEdit.appliedRewards || [],
+        isPosted: resolvedIsPosted,
+        postedDate: resolvedIsPosted ? (expenseToEdit.postedDate || expenseToEdit.date || '') : ''
       });
     } else {
       setEditingExpenseId(null);
-      setFormData(prev => ({ ...prev, date: new Date().toISOString().slice(0, 10), amount: '', description: '' }));
+      const todayStr = new Date().toISOString().slice(0, 10);
+      setFormData(prev => {
+        const isCreditCard = prev.bank !== '現金';
+        return { 
+          ...prev, 
+          date: todayStr, 
+          amount: '', 
+          description: '',
+          isPosted: isCreditCard,
+          postedDate: isCreditCard ? todayStr : ''
+        };
+      });
     }
     setIsModalOpen(true);
   };
@@ -498,7 +634,14 @@ export default function App() {
     e.preventDefault();
     if (!user || !formData.amount || !formData.description) return;
     try {
-      const expenseData = { ...formData, amount: parseFloat(formData.amount), updatedAt: new Date().toISOString() };
+      const isCreditCard = formData.bank !== '現金';
+      const expenseData = { 
+        ...formData, 
+        amount: parseFloat(formData.amount),
+        isPosted: isCreditCard ? Boolean(formData.isPosted) : false,
+        postedDate: (isCreditCard && formData.isPosted) ? (formData.postedDate || formData.date || new Date().toISOString().slice(0, 10)) : '',
+        updatedAt: new Date().toISOString() 
+      };
       if (editingExpenseId) {
         const docRef = doc(db, 'artifacts', appId, 'users', user.uid, 'expenses', editingExpenseId);
         await updateDoc(docRef, expenseData);
@@ -517,6 +660,7 @@ export default function App() {
             const payload = {
               date: expenseData.date, category: expenseData.category, description: expenseData.description,
               amount: expenseData.amount, bank: expenseData.bank, card: expenseData.card, billingDate: expenseData.billingDate,
+              isPosted: expenseData.isPosted, postedDate: expenseData.postedDate,
               rewardDetails: rewardTexts.length > 0 ? rewardTexts.join('、') : '無'
             };
             fetch(webhookUrl.trim(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).catch(err => { console.error('Webhook Error:', err); });
@@ -594,13 +738,14 @@ export default function App() {
   };
 
   const handleExportCSV = () => {
-    const headers = ['日期', '分類', '項目說明', '金額', '銀行', '卡別', '結帳日', '回饋項目'];
+    const headers = ['日期', '分類', '項目說明', '金額', '銀行', '卡別', '結帳日', '是否入帳', '入帳日', '回饋項目'];
     const csvContent = [
       headers.join(','),
       ...expenses.map(e => {
         let rTexts = []; const cInfo = (bankCards[e.bank] || []).find(c => c.name === e.card);
         if (cInfo && cInfo.rewards && e.appliedRewards) { cInfo.rewards.forEach(r => { if (e.appliedRewards.includes(r.id)) { rTexts.push(r.type === 'cashback' ? `${r.name} ${r.rate}%` : `${r.name} ${r.earn}${r.unit}`); } }); }
-        return [ e.date, e.category, `"${(e.description || '').replace(/"/g, '""')}"`, e.amount, e.bank, e.card, e.billingDate, `"${rTexts.join('、')}"` ].join(',')
+        const postedStatus = e.bank === '現金' ? '現金' : (e.isPosted ? '是' : '否');
+        return [ e.date, e.category, `"${(e.description || '').replace(/"/g, '""')}"`, e.amount, e.bank, e.card, e.billingDate, postedStatus, e.postedDate || '', `"${rTexts.join('、')}"` ].join(',')
       })
     ].join('\n');
     const blob = new Blob(["\uFEFF" + csvContent], { type: 'text/csv;charset=utf-8;' }); 
@@ -638,7 +783,15 @@ export default function App() {
 
             if (existingSignatures.has(signature)) { skippedCount++; continue; }
             try {
-              const expenseData = { date: dateFmt, category: categoryFmt, description: descFmt, amount: amount, bank: bankFmt, card: cardFmt, billingDate: cols[6] || '無', appliedRewards: [], createdAt: new Date().toISOString() };
+              const isPostedImport = cols[7] === '是' || cols[7] === 'true';
+              const postedDateImport = isPostedImport ? (cols[8] || '') : '';
+              const expenseData = { 
+                date: dateFmt, category: categoryFmt, description: descFmt, amount: amount, 
+                bank: bankFmt, card: cardFmt, billingDate: cols[6] || '無', 
+                isPosted: bankFmt !== '現金' ? isPostedImport : false,
+                postedDate: bankFmt !== '現金' ? postedDateImport : '',
+                appliedRewards: [], createdAt: new Date().toISOString() 
+              };
               await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'expenses'), expenseData);
               existingSignatures.add(signature); successCount++;
             } catch (err) { errorCount++; }
@@ -719,7 +872,7 @@ export default function App() {
           >
             <div className="flex justify-between items-center px-2 mt-1">
               <h2 className="text-2xl font-bold text-gray-800 flex items-center gap-2"><Settings size={28} className="text-emerald-600" /> 系統設定</h2>
-              <span className="text-[10px] text-emerald-700 bg-emerald-100 font-bold px-2.5 py-1 rounded-full shadow-sm border border-emerald-200 tracking-wider">v1.3.0</span>
+              <span className="text-[10px] text-emerald-700 bg-emerald-100 font-bold px-2.5 py-1 rounded-full shadow-sm border border-emerald-200 tracking-wider">v1.4.0</span>
             </div>
           </header>
         )}
@@ -733,15 +886,83 @@ export default function App() {
           {/* == 明細頁 == */}
           {activeTab === 'list' && (
             <div className="space-y-3">
+              {/* 搜尋與狀態篩選列 */}
+              <div className="bg-white p-2.5 rounded-2xl shadow-sm border border-gray-100 space-y-2">
+                <div className="relative flex items-center">
+                  <Search size={16} className="absolute left-3 text-gray-400 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="搜尋銀行、分類或項目說明..."
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-9 pr-8 py-2 text-sm outline-none focus:border-emerald-500 focus:bg-white transition"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2.5 text-gray-400 hover:text-gray-600 p-0.5 rounded-full"
+                    >
+                      <X size={15} />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPostedFilter('all')}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${postedFilter === 'all' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+                    >
+                      全部 ({filteredExpenses.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPostedFilter('unposted')}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${postedFilter === 'unposted' ? 'bg-amber-500 text-white shadow-sm' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+                    >
+                      未入帳
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPostedFilter('posted')}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${postedFilter === 'posted' ? 'bg-blue-600 text-white shadow-sm' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+                    >
+                      已入帳
+                    </button>
+                  </div>
+
+                  {(searchQuery || postedFilter !== 'all') && (
+                    <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded-lg">
+                      小計 ${displayedTotal.toLocaleString()}
+                    </span>
+                  )}
+                </div>
+              </div>
+
               {filteredExpenses.length === 0 ? (
                 <div className="text-center text-gray-400 mt-20 flex flex-col items-center">
                   <List size={48} className="mb-4 opacity-50" />
                   <p>這個月還沒有任何紀錄喔！</p>
                 </div>
+              ) : displayedExpenses.length === 0 ? (
+                <div className="text-center text-gray-400 mt-16 flex flex-col items-center">
+                  <Search size={42} className="mb-3 opacity-40" />
+                  <p className="text-sm font-medium">找不到符合條件的消費明細</p>
+                  <button
+                    type="button"
+                    onClick={() => { setSearchQuery(''); setPostedFilter('all'); }}
+                    className="mt-3 text-xs text-emerald-600 font-bold bg-emerald-50 px-3 py-1.5 rounded-xl hover:bg-emerald-100 transition"
+                  >
+                    清除搜尋與篩選
+                  </button>
+                </div>
               ) : (
-                filteredExpenses.map(expense => {
+                displayedExpenses.map(expense => {
                   const { Icon, color } = getCategoryStyle(expense.category);
                   const cardInfo = (bankCards[expense.bank] || []).find(c => c.name === expense.card);
+                  const isCreditCard = expense.bank !== '現金';
                   
                   const appliedBadges = [];
                   if (cardInfo && cardInfo.rewards && expense.appliedRewards) {
@@ -757,7 +978,11 @@ export default function App() {
                   const cardTextColor = cardInfo?.color?.split(' ').find(c => c.startsWith('text-')) || 'text-gray-500';
 
                   return (
-                    <div key={expense.id} className="bg-white p-3 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-3 group transition hover:border-emerald-300 relative">
+                    <div 
+                      key={expense.id} 
+                      onClick={() => openExpenseModal(expense)}
+                      className="bg-white p-3 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-3 transition hover:border-emerald-300 active:scale-[0.99] cursor-pointer relative"
+                    >
                       <div className="flex flex-col items-center justify-center shrink-0 w-12 bg-gray-50 h-12 rounded-xl">
                         <span className="text-gray-400 text-[10px] uppercase font-bold leading-none">{expense.date.substring(5, 7)}月</span>
                         <span className="text-emerald-700 text-xl font-black leading-tight mt-0.5">{expense.date.substring(8, 10)}</span>
@@ -769,7 +994,7 @@ export default function App() {
                         <div className="flex flex-col gap-1 mt-0.5">
                           <span className="text-[11px] font-medium text-gray-600 flex items-center gap-1">
                             <CardIcon size={12} className={cardTextColor} />
-                            <span className="truncate max-w-[120px]">{expense.bank}({expense.card})</span>
+                            <span className="truncate max-w-[140px]">{expense.bank}({expense.card})</span>
                           </span>
                           {appliedBadges.length > 0 && (
                             <div className="flex flex-wrap gap-1">
@@ -780,12 +1005,8 @@ export default function App() {
                           )}
                         </div>
                       </div>
-                      <div className="flex flex-col items-end gap-1 shrink-0 ml-1">
+                      <div className="flex flex-col items-end justify-center shrink-0 ml-1">
                         <span className="font-bold text-lg text-gray-800 font-mono">-${expense.amount}</span>
-                        <div className="flex items-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition absolute right-3 bottom-2 md:relative md:right-auto md:bottom-auto md:mt-2">
-                           <button type="button" onPointerDown={() => openExpenseModal(expense)} className="text-gray-400 hover:text-emerald-600 p-1 bg-white border border-gray-200 rounded-full shadow-sm z-10 cursor-pointer"><Edit2 size={12} /></button>
-                           <button type="button" onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); setExpenseToDelete(expense); }} className="text-red-400 hover:text-red-600 p-1 bg-white border border-gray-200 rounded-full shadow-sm z-10 cursor-pointer"><Trash2 size={12} /></button>
-                        </div>
                       </div>
                     </div>
                   );
@@ -812,15 +1033,10 @@ export default function App() {
 
                     const usedCards = []; 
                     cardsToTrack.forEach(card => {
-                      // 【關鍵修正】額度追蹤顯示條件：包含整個結帳週期，而不只是本曆月
-                      // 1. 檢查本曆月有無使用
                       const usedInCalendar = calendarCardTotals[card.name] || 0;
-                      // 2. 檢查對帳單(結帳週期)有無使用 (這樣上個月刷的，只要在當期帳單內就會顯示)
                       const usedInStatement = cardTotals[card.name] || 0;
-                      // 3. 檢查回饋追蹤是否有使用
                       const hasTrackingSpent = rewardLimitTracking.some(t => t.cardName === card.name && t.spent > 0);
                       
-                      // 只要三者有任一符合，就顯示該卡片的進度
                       if (usedInCalendar > 0 || usedInStatement > 0 || hasTrackingSpent) usedCards.push(card);
                     });
 
@@ -972,7 +1188,7 @@ export default function App() {
                             <span className="text-[11px] font-bold text-yellow-600 flex items-center gap-1"><Gift size={12} />本期預估賺取:</span>
                             <div className="flex flex-wrap items-center gap-2">
                               {Object.values(rewards).map((r, i) => {
-                                const creditingLabel = r.crediting; // 直接使用整理好的字串
+                                const creditingLabel = r.crediting;
                                 const colorClass = r.type === 'cashback' ? 'text-emerald-700 bg-emerald-100/50' : 'text-indigo-700 bg-indigo-100/50';
                                 return (
                                   <span key={i} className={`text-[11px] font-bold px-1.5 py-0.5 rounded shadow-sm flex items-center gap-1 ${colorClass}`}>
@@ -1172,7 +1388,6 @@ export default function App() {
                                     <div className="font-bold text-gray-800 text-base flex items-center gap-2"><div className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${card.color || 'bg-gray-100 text-gray-600'}`}><CardIcon size={12}/></div><span className="truncate">{card.name}</span>{card.rewards?.length > 0 && card.rewardCycle === 'billing' && <span className="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-normal shrink-0">依結帳</span>}</div>
                                     <div className="flex flex-col gap-1 mt-1 pl-8">
                                       {card.rewards?.map((r, i) => {
-                                        // 轉換舊字串，如果是新的自訂字串則直接顯示
                                         const creditingLabel = { current: '當期', next: '次月', other: '累積' }[r.crediting] || r.crediting || '當期';
                                         return (
                                           <span key={i} className={`text-[10px] font-medium px-1.5 py-0.5 rounded self-start truncate max-w-full flex items-center gap-1 ${r.type === 'cashback' ? 'text-emerald-700 bg-emerald-50 border border-emerald-100' : 'text-indigo-700 bg-indigo-50 border border-indigo-100'}`}>
@@ -1241,7 +1456,7 @@ export default function App() {
           </div>
         )}
 
-        {/* 🚀 懸浮新增按鈕 (FAB) */}
+        {/* 懸浮新增按鈕 (FAB) */}
         <button 
           onClick={() => openExpenseModal()} 
           className="absolute right-6 w-14 h-14 bg-emerald-600 text-white rounded-full flex items-center justify-center shadow-lg hover:bg-emerald-700 transition-all z-30"
@@ -1250,7 +1465,7 @@ export default function App() {
           <Plus size={30} />
         </button>
 
-        {/* 🚀 底部導覽列 */}
+        {/* 底部導覽列 */}
         <div 
           className="w-full bg-white border-t border-gray-200 z-20 shrink-0"
           style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
@@ -1278,7 +1493,7 @@ export default function App() {
               className="bg-white w-full max-w-md md:rounded-3xl rounded-t-3xl p-6 shadow-2xl overflow-y-auto h-auto max-h-[92dvh] transform-gpu relative flex flex-col"
               style={{ paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))' }}
             >
-              <div className="flex justify-between items-center mb-6 shrink-0">
+              <div className="flex justify-between items-center mb-5 shrink-0">
                 <h2 className="text-2xl font-bold text-gray-800">{editingExpenseId ? '編輯明細' : '新增支出'}</h2>
                 <button onClick={() => setIsModalOpen(false)} className="p-2 bg-gray-100 rounded-full text-gray-500 hover:bg-gray-200 shrink-0"><X size={20} /></button>
               </div>
@@ -1290,7 +1505,7 @@ export default function App() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 shrink-0">
-                  <div className="min-w-0"><label className="text-gray-600 text-sm font-medium mb-1 block truncate">日期</label><input type="date" name="date" value={formData.date ?? ''} onChange={handleFormChange} required className="w-full border border-gray-300 rounded-xl p-3 text-[16px] outline-none focus:border-emerald-500 min-w-0"/></div>
+                  <div className="min-w-0"><label className="text-gray-600 text-sm font-medium mb-1 block truncate">消費日期</label><input type="date" name="date" value={formData.date ?? ''} onChange={handleFormChange} required className="w-full border border-gray-300 rounded-xl p-3 text-[16px] outline-none focus:border-emerald-500 min-w-0"/></div>
                   <div className="min-w-0"><label className="text-gray-600 text-sm font-medium mb-1 block truncate">分類</label><select name="category" value={formData.category ?? ''} onChange={handleFormChange} className="w-full border border-gray-300 rounded-xl p-3 text-[16px] outline-none focus:border-emerald-500 bg-white min-w-0">{categories.map(cat => <option key={cat.id} value={cat.name} className="truncate">{cat.name}</option>)}</select></div>
                 </div>
 
@@ -1301,8 +1516,49 @@ export default function App() {
                   <div className="min-w-0"><label className="text-gray-600 text-sm font-medium mb-1 block truncate">卡別</label><select name="card" value={formData.card ?? ''} onChange={handleFormChange} className="w-full border border-gray-300 rounded-xl p-3 text-[16px] outline-none focus:border-emerald-500 bg-white min-w-0">{bankCards[formData.bank]?.map(card => <option key={card.name} value={card.name} className="truncate">{card.name}</option>)}</select></div>
                 </div>
 
+                {/* 新增：信用卡入帳狀態與入帳日選擇 (僅在非現金支付時顯示) */}
+                {formData.bank !== '現金' && (
+                  <div className="bg-blue-50/70 border border-blue-100 rounded-2xl p-3.5 space-y-3 shrink-0">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-bold text-gray-700 flex items-center gap-1.5">
+                        <CreditCard size={16} className="text-blue-600" />
+                        信用卡是否已入帳
+                      </span>
+                      <div className="flex bg-white p-1 rounded-xl border border-gray-200 shadow-sm">
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePostedInForm(false)}
+                          className={`px-3 py-1 rounded-lg text-xs font-bold transition ${!formData.isPosted ? 'bg-amber-500 text-white shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+                        >
+                          未入帳
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePostedInForm(true)}
+                          className={`px-3 py-1 rounded-lg text-xs font-bold transition ${formData.isPosted ? 'bg-blue-600 text-white shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+                        >
+                          已入帳
+                        </button>
+                      </div>
+                    </div>
+
+                    {formData.isPosted && (
+                      <div className="pt-2 border-t border-blue-100/80 flex items-center justify-between gap-3">
+                        <label className="text-xs font-bold text-blue-800 shrink-0">入帳日期</label>
+                        <input
+                          type="date"
+                          name="postedDate"
+                          value={formData.postedDate || new Date().toISOString().slice(0, 10)}
+                          onChange={handleFormChange}
+                          className="flex-1 bg-white border border-blue-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-blue-500 min-w-0"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* 預留固定空間 */}
-                <div className="shrink-0 min-h-[5.5rem] mt-2 mb-2">
+                <div className="shrink-0 min-h-[5rem] mt-1 mb-2">
                   {bankCards[formData.bank]?.find(c => c.name === formData.card)?.rewards?.length > 0 ? (
                     <div>
                       <label className="text-gray-600 text-sm font-medium mb-2 block flex items-center gap-1"><Gift size={16}/> 套用回饋項目</label>
@@ -1314,15 +1570,31 @@ export default function App() {
                       </div>
                     </div>
                   ) : (
-                    <div className="pt-6">
+                    <div className="pt-4">
                       <div className="text-center text-xs text-gray-400 py-3 border border-dashed border-gray-200 rounded-xl bg-gray-50">此卡片無設定特殊回饋</div>
                     </div>
                   )}
                 </div>
                 
-                <button type="submit" className="w-full bg-emerald-600 text-white font-bold text-lg py-4 rounded-2xl hover:bg-emerald-700 transition active:scale-95 flex items-center justify-center gap-2 shrink-0">
-                  <Check size={24} />{editingExpenseId ? '更新紀錄' : '儲存紀錄'}
-                </button>
+                <div className="flex gap-3 shrink-0">
+                  {editingExpenseId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = expenses.find(exp => exp.id === editingExpenseId);
+                        setIsModalOpen(false);
+                        setEditingExpenseId(null);
+                        if (target) setExpenseToDelete(target);
+                      }}
+                      className="px-5 bg-red-50 text-red-600 border border-red-200 font-bold text-base py-4 rounded-2xl hover:bg-red-100 transition active:scale-95 flex items-center justify-center gap-1.5 shrink-0"
+                    >
+                      <Trash2 size={20} />刪除
+                    </button>
+                  )}
+                  <button type="submit" className="flex-1 bg-emerald-600 text-white font-bold text-lg py-4 rounded-2xl hover:bg-emerald-700 transition active:scale-95 flex items-center justify-center gap-2">
+                    <Check size={24} />{editingExpenseId ? '更新紀錄' : '儲存紀錄'}
+                  </button>
+                </div>
               </form>
             </div>
           </div>
@@ -1348,7 +1620,7 @@ export default function App() {
           </div>
         )}
 
-        {/* 系統提示訊息 Modal (取代 window.confirm / alert) */}
+        {/* 系統提示訊息 Modal */}
         {sysMessage && (
           <div className="fixed inset-0 bg-black/60 z-[80] flex justify-center items-center backdrop-blur-sm p-4 transition-opacity pointer-events-auto">
             <div className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl flex flex-col items-center text-center">
