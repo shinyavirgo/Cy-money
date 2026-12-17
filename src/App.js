@@ -25,7 +25,8 @@ const DEFAULT_BANK_CARDS = {
   '玉山': [{ name: 'UBEAR卡', billing: '每月21日', limit: null, rewardCycle: 'billing', rewards: [{ id: 'r1', name: '國內外基本', type: 'cashback', rate: 1, limit: null }, { id: 'r2', name: '網購/行動支付', type: 'cashback', rate: 2, limit: 7500 }], iconName: 'Smartphone', color: 'bg-green-100 text-green-600' }, { name: 'UNI卡', billing: '每月21日', limit: null, rewardCycle: 'billing', rewards: [{ id: 'r1', name: '一般', type: 'cashback', rate: 1, limit: null }, { id: 'r2', name: '簡單選', type: 'cashback', rate: 2, limit: 50000 }, { id: 'r3', name: '任意選', type: 'cashback', rate: 2.5, limit: 40000 }, { id: 'r4', name: 'ＵＰ選', type: 'cashback', rate: 3.5, limit: 142857 }], iconName: 'CreditCard', color: 'bg-teal-100 text-teal-600' }, { name: 'PI卡', billing: '每月21日', limit: null, rewardCycle: 'calendar', rewards: [{ id: 'r1', name: '國內外', type: 'cashback', rate: 1, limit: null }, { id: 'r2', name: '保費', type: 'cashback', rate: 1.2, limit: null }, { id: 'r3', name: 'ＰＩ全家', type: 'cashback', rate: 5, limit: 2000 }], iconName: 'Zap', color: 'bg-blue-100 text-blue-600' }],
   '中信': [{ name: 'LP卡', billing: '每月25日', limit: null, rewardCycle: 'calendar', rewards: [{ id: 'r1', name: '國內外', type: 'cashback', rate: 1, limit: null }, { id: 'r2', name: '國外實體', type: 'cashback', rate: 2.8, limit: null }], iconName: 'CreditCard', color: 'bg-lime-100 text-lime-600' }],
   '國泰': [{ name: 'CUBE卡', billing: '每月27日', limit: null, rewardCycle: 'calendar', rewards: [], iconName: 'Package', color: 'bg-green-100 text-green-600' }],
-  '台新': [{ name: '理查卡', billing: '每月27日', limit: null, rewardCycle: 'calendar', rewards: [], iconName: 'CreditCard', color: 'bg-red-100 text-red-600' }]
+  '台新': [{ name: '理查卡', billing: '每月27日', limit: null, rewardCycle: 'calendar', rewards: [], iconName: 'CreditCard', color: 'bg-red-100 text-red-600' }],
+  '王道': [{ name: '王道卡', billing: '無', limit: null, rewardCycle: 'calendar', rewards: [{ id: 'r1', name: '國內外基本', type: 'cashback', rate: 1, limit: null }], iconName: 'CreditCard', color: 'bg-amber-100 text-amber-600' }]
 };
 
 const DEFAULT_CATEGORIES = [
@@ -382,6 +383,57 @@ export default function App() {
         if (!cardInfo.rewards || cardInfo.rewards.length === 0) return;
 
         cardInfo.rewards.forEach(rule => {
+          // 特別處理：王道銀行只有「國內外」回饋採半月兩次計算（當月15日前 -> 16日回饋；16日以後 -> 下月1日回饋）
+          if (bankName === '王道' && (rule.name || '').includes('國內外')) {
+            let firstHalfSpent = 0;
+            let secondHalfSpent = 0;
+
+            statementExpenses.forEach(exp => {
+              if (!exp.appliedRewards?.includes(rule.id)) return;
+              const amt = parseFloat(exp.amount) || 0;
+              const effectiveDate = (exp.bank !== '現金' && exp.postedDate) ? exp.postedDate : exp.date;
+              const dayOfMonth = parseInt((effectiveDate || '').slice(8, 10), 10) || 1;
+              if (dayOfMonth <= 15) {
+                firstHalfSpent += amt;
+              } else {
+                secondHalfSpent += amt;
+              }
+            });
+
+            const pushOBankReward = (spentAmt, creditingLabel) => {
+              if (spentAmt <= 0) return;
+              if (rule.type === 'cashback') {
+                const earnCash = spentAmt * ((parseFloat(rule.rate) || 0) / 100);
+                finalCashback += earnCash;
+                const key = `${creditingLabel}_cashback_${rule.name}`;
+                if (!bRewards[bankName][key]) {
+                  bRewards[bankName][key] = { type: 'cashback', unit: '元', crediting: creditingLabel, name: rule.name, amount: 0 };
+                }
+                bRewards[bankName][key].amount += earnCash;
+              } else if (rule.type === 'points') {
+                const earned = Math.floor(spentAmt / (parseFloat(rule.spend) || 1)) * (parseFloat(rule.earn) || 0);
+                const unit = rule.unit || '點';
+                finalPoints[unit] = (finalPoints[unit] || 0) + earned;
+                const key = `${creditingLabel}_points_${unit}_${rule.name}`;
+                if (!bRewards[bankName][key]) {
+                  bRewards[bankName][key] = { type: 'points', unit, crediting: creditingLabel, name: rule.name, amount: 0 };
+                }
+                bRewards[bankName][key].amount += earned;
+              }
+            };
+
+            if (rule.limit) {
+              const cappedFirst = Math.min(firstHalfSpent, rule.limit);
+              const cappedSecond = Math.min(secondHalfSpent, Math.max(0, rule.limit - cappedFirst));
+              pushOBankReward(cappedFirst, '16日回饋');
+              pushOBankReward(cappedSecond, '下月1日回饋');
+            } else {
+              pushOBankReward(firstHalfSpent, '16日回饋');
+              pushOBankReward(secondHalfSpent, '下月1日回饋');
+            }
+            return;
+          }
+
           let cycleSpent = 0;
           statementExpenses.forEach(exp => {
             if (exp.appliedRewards?.includes(rule.id)) cycleSpent += (parseFloat(exp.amount) || 0);
